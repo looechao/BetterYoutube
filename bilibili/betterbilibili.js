@@ -1,8 +1,9 @@
 // ==UserScript==
 // @name         Bilibili Tabview
 // @namespace    looechao
-// @version      1.8.0
-// @description  B 站视频页/连播页右栏标签化，主页三列精简布局，动态页纯色背景，隐藏广告（仿 Tabview YouTube）
+// @version      1.8.1
+// @description  B 站搜索自动限定日期，视频页/连播页右栏标签化，主页三列精简布局，动态页纯色背景，隐藏广告（仿 Tabview YouTube）
+// @match        https://search.bilibili.com/*
 // @match        https://www.bilibili.com/
 // @match        https://www.bilibili.com/?*
 // @match        https://www.bilibili.com/video/*
@@ -89,6 +90,37 @@
 
 (() => {
   'use strict';
+
+  // 搜索使用原生日期参数，等价于选择「2009/6/26 至今天」。
+  // 单独返回，避免搜索页启动视频布局、播放器设置和 DOM 轮询。
+  if (location.hostname === 'search.bilibili.com') {
+    const ensureSearchDates = () => {
+      const url = new URL(location.href);
+      if (!/^\/(all|video)\/?$/.test(url.pathname) || !url.searchParams.get('keyword')) return;
+      const params = url.searchParams;
+      // 尊重手动日期（包括只有起点或终点的链接）；0/空值表示未限制。
+      if (Number(params.get('pubtime_begin_s')) > 0 || Number(params.get('pubtime_end_s')) > 0) return;
+      const end = new Date();
+      end.setHours(23, 59, 59, 0);
+      params.set('pubtime_begin_s', String(new Date(2009, 5, 26).getTime() / 1000));
+      params.set('pubtime_end_s', String(Math.floor(end.getTime() / 1000)));
+      // 必须重新请求页面；只改地址栏不会使已经发出的搜索请求带上日期。
+      location.replace(url.href);
+    };
+    // B 站站内换词、切换分类和翻页可能使用 SPA 导航。
+    for (const method of ['pushState', 'replaceState']) {
+      const original = history[method];
+      history[method] = function (...args) {
+        const result = original.apply(this, args);
+        ensureSearchDates();
+        return result;
+      };
+    }
+    window.addEventListener('popstate', ensureSearchDates);
+    window.addEventListener('pageshow', ensureSearchDates);
+    ensureSearchDates();
+    return;
+  }
 
   // 顶栏里用不上的入口。放在所有分支 return 之前注入，首页 / 动态页 / 视频页一起生效。
   // 这些 li 的 class 全是同一个 v-popover-wrap，没法按类名区分，只能按 href 认。
